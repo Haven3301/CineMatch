@@ -18,7 +18,7 @@ services:
       retries: 10
 
   backend:
-    build:
+    build: 
       context: ./backend
       dockerfile: Dockerfile
       target: development
