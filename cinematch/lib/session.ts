@@ -1,10 +1,11 @@
 import { cookies } from "next/headers";
 import { randomUUID } from "crypto";
-import { pool } from "./db";
+import { assertDatabaseConfigured, pool } from "./db";
 
 const COOKIE_NAME = "cinematch_uid";
 
 export async function getOrCreateUserId(): Promise<string> {
+  assertDatabaseConfigured();
   const cookieStore = await cookies();
   const existing = cookieStore.get(COOKIE_NAME)?.value;
 

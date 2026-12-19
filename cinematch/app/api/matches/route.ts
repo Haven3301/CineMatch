@@ -50,6 +50,8 @@ export async function GET() {
 
       return NextResponse.json({
         session: null,
+        invite_code: null,
+        partner_name: null,
         partnerCount: 0,
         partners: [],
         matches: fallbackRes.rows,
@@ -101,6 +103,8 @@ export async function GET() {
 
     return NextResponse.json({
       session,
+      invite_code: session.invite_code,
+      partner_name: membersRes.rows[0]?.display_name ?? null,
       partnerCount: membersRes.rows.length,
       partners: membersRes.rows,
       matches: matchesRes.rows,

@@ -32,9 +32,9 @@ export async function GET() {
 
     let profileRes = await pool.query(
       `
-      SELECT user_id, display_name, country, services, genres, updated_at
+      SELECT id AS user_id, display_name, country, services, genres, updated_at
       FROM profiles
-      WHERE user_id = $1
+      WHERE id = $1
       `,
       [userId]
     );
@@ -42,9 +42,9 @@ export async function GET() {
     if (profileRes.rows.length === 0) {
       profileRes = await pool.query(
         `
-        INSERT INTO profiles (user_id)
+        INSERT INTO profiles (id)
         VALUES ($1)
-        RETURNING user_id, display_name, country, services, genres, updated_at
+        RETURNING id AS user_id, display_name, country, services, genres, updated_at
         `,
         [userId]
       );
@@ -87,17 +87,17 @@ export async function POST(req: NextRequest) {
 
     const profileRes = await pool.query(
       `
-      INSERT INTO profiles (user_id, display_name, country, services, genres, updated_at)
-      VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, now())
-      ON CONFLICT (user_id) DO UPDATE SET
+      INSERT INTO profiles (id, display_name, country, services, genres, updated_at)
+      VALUES ($1, $2, $3, $4::text[], $5::text[], now())
+      ON CONFLICT (id) DO UPDATE SET
         display_name = EXCLUDED.display_name,
         country = EXCLUDED.country,
         services = EXCLUDED.services,
         genres = EXCLUDED.genres,
         updated_at = now()
-      RETURNING user_id, display_name, country, services, genres, updated_at
+      RETURNING id AS user_id, display_name, country, services, genres, updated_at
       `,
-      [userId, displayName, country, JSON.stringify(services), JSON.stringify(genres)]
+      [userId, displayName, country, services, genres]
     );
 
     let session = await getUserSessionInfo(userId);
@@ -134,8 +134,10 @@ export async function POST(req: NextRequest) {
         const code = generateInviteCode();
         try {
           const ins = await pool.query(
-            `INSERT INTO sessions (invite_code) VALUES ($1) RETURNING id, invite_code`,
-            [code]
+            `INSERT INTO sessions (invite_code, created_by)
+             VALUES ($1, $2)
+             RETURNING id, invite_code`,
+            [code, userId]
           );
           createdSession = ins.rows[0];
           break;

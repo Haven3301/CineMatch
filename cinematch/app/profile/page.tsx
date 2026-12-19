@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 const COUNTRIES = [
   { code: "FR", label: "France (FR)" },
@@ -30,6 +30,20 @@ const AVAILABLE_GENRES = [
   "Horror",
 ];
 
+type ProfileActionResponse = {
+  error?: string;
+  session?: { id: string; invite_code: string } | null;
+};
+
+type ProfileDataResponse = ProfileActionResponse & {
+  profile?: {
+    display_name: string | null;
+    country: string | null;
+    services: string[];
+    genres: string[];
+  };
+};
+
 export default function ProfilePage() {
   const [displayName, setDisplayName] = useState("");
   const [country, setCountry] = useState("FR");
@@ -38,6 +52,35 @@ export default function ProfilePage() {
   const [inviteCode, setInviteCode] = useState("");
   const [joinCode, setJoinCode] = useState("");
   const [status, setStatus] = useState<string | null>(null);
+  const [pairStatus, setPairStatus] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadProfile() {
+      try {
+        const res = await fetch("/api/profile");
+        const data: ProfileDataResponse = await res.json();
+        if (!res.ok) throw new Error(data.error || "Failed to load profile.");
+        if (!active || !data.profile) return;
+
+        setDisplayName(data.profile.display_name ?? "");
+        setCountry(data.profile.country ?? "FR");
+        setServices(data.profile.services ?? []);
+        setGenres(data.profile.genres ?? []);
+        setInviteCode(data.session?.invite_code ?? "");
+      } catch (err) {
+        if (active) {
+          setStatus(err instanceof Error ? err.message : "Failed to load profile.");
+        }
+      }
+    }
+
+    loadProfile();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const toggleItem = (
     item: string,
@@ -49,15 +92,70 @@ export default function ProfilePage() {
     );
   };
 
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setStatus("Saving...");
+  const submitProfile = async (
+    extra: { create_session?: boolean; invite_code?: string } = {}
+  ) => {
     const res = await fetch("/api/profile", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ display_name: displayName, country, services, genres }),
+      body: JSON.stringify({
+        display_name: displayName,
+        country,
+        services,
+        genres,
+        ...extra,
+      }),
     });
-    setStatus(res.ok ? "Profile saved!" : "Failed to save profile.");
+    const data: ProfileActionResponse = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error || "Failed to save profile.");
+    }
+    return data;
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setStatus("Saving...");
+    try {
+      const data = await submitProfile();
+      if (data.session?.invite_code) setInviteCode(data.session.invite_code);
+      setStatus("Profile saved!");
+    } catch (err) {
+      setStatus(err instanceof Error ? err.message : "Failed to save profile.");
+    }
+  };
+
+  const handleCreateInvite = async () => {
+    setPairStatus("Creating invite code...");
+    try {
+      const data = await submitProfile({ create_session: true });
+      if (!data.session?.invite_code) {
+        throw new Error("The session was created but no invite code was returned.");
+      }
+      setInviteCode(data.session.invite_code);
+      setPairStatus("Invite code created.");
+    } catch (err) {
+      setPairStatus(err instanceof Error ? err.message : "Failed to create invite code.");
+    }
+  };
+
+  const handleJoinSession = async () => {
+    if (!joinCode.trim()) {
+      setPairStatus("Enter an invite code first.");
+      return;
+    }
+
+    setPairStatus("Joining session...");
+    try {
+      const data = await submitProfile({ invite_code: joinCode });
+      if (!data.session?.invite_code) {
+        throw new Error("Joined the session but no invite code was returned.");
+      }
+      setInviteCode(data.session.invite_code);
+      setPairStatus("Joined session.");
+    } catch (err) {
+      setPairStatus(err instanceof Error ? err.message : "Failed to join session.");
+    }
   };
 
   return (
@@ -179,9 +277,7 @@ export default function ProfilePage() {
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
           <button
             type="button"
-            onClick={() =>
-              setInviteCode(Math.random().toString(36).substring(2, 8).toUpperCase())
-            }
+            onClick={handleCreateInvite}
             className="rounded-lg border border-zinc-700 bg-zinc-950 px-4 py-2 text-sm font-medium hover:border-amber-500"
           >
             Generate Invite Code
@@ -204,11 +300,13 @@ export default function ProfilePage() {
           />
           <button
             type="button"
+            onClick={handleJoinSession}
             className="rounded-lg bg-zinc-800 px-4 py-2 text-sm font-medium hover:bg-zinc-700"
           >
             Join Session
           </button>
         </div>
+        {pairStatus && <p className="text-sm text-zinc-400">{pairStatus}</p>}
       </section>
     </main>
   );
