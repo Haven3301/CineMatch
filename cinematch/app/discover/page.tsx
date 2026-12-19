@@ -29,13 +29,10 @@ export default function DiscoverPage() {
   const [clipMessage, setClipMessage] = useState<string | null>(null);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const stopTimerRef = useRef<number | null>(null);
+  const clipEndRef = useRef<number | null>(null);
 
   function stopClip(clearUrl = false) {
-    if (stopTimerRef.current !== null) {
-      window.clearTimeout(stopTimerRef.current);
-      stopTimerRef.current = null;
-    }
+    clipEndRef.current = null;
     if (videoRef.current) {
       videoRef.current.pause();
     }
@@ -43,6 +40,40 @@ export default function DiscoverPage() {
     if (clearUrl) {
       setPreviewUrl(null);
       setClipMessage(null);
+    }
+  }
+
+  function playPreviewSegment(video: HTMLVideoElement) {
+    const duration = video.duration;
+    if (!Number.isFinite(duration) || duration <= 0) {
+      setClipMessage("This preview has no playable duration.");
+      return;
+    }
+
+    const segmentLength = Math.min(9, duration);
+    const start = Math.min(12, Math.max(0, duration - segmentLength));
+    clipEndRef.current = start + segmentLength;
+
+    if (duration < 9) {
+      setClipMessage(`This preview is only ${duration.toFixed(1)} seconds long.`);
+    }
+
+    video.currentTime = start;
+    setClipPlaying(true);
+    video.play().catch(() => {
+      clipEndRef.current = null;
+      setClipPlaying(false);
+      setClipMessage("Could not start preview playback. Please try again.");
+    });
+  }
+
+  function handleVideoTimeUpdate() {
+    const video = videoRef.current;
+    const clipEnd = clipEndRef.current;
+    if (video && clipEnd !== null && video.currentTime >= clipEnd) {
+      clipEndRef.current = null;
+      video.pause();
+      setClipPlaying(false);
     }
   }
 
@@ -83,16 +114,10 @@ export default function DiscoverPage() {
   async function handlePlayExtract() {
     if (!currentFilm) return;
 
-    stopClip(false);
     setClipMessage(null);
 
     if (previewUrl && videoRef.current) {
-      videoRef.current.currentTime = 12;
-      setClipPlaying(true);
-      await videoRef.current.play().catch(() => {});
-      stopTimerRef.current = window.setTimeout(() => {
-        stopClip(false);
-      }, 9000);
+      playPreviewSegment(videoRef.current);
       return;
     }
 
@@ -101,17 +126,22 @@ export default function DiscoverPage() {
       const query = encodeURIComponent(`${currentFilm.title} ${currentFilm.release_year || ""}`.trim());
       const res = await fetch(`https://itunes.apple.com/search?media=movie&entity=movie&country=FR&limit=3&term=${query}`);
       const data = await res.json();
+      const normalizedTitle = currentFilm.title.toLowerCase().replace(/[^a-z0-9]/g, "");
       const hit = Array.isArray(data.results)
-        ? data.results.find((item: { previewUrl?: string }) => item.previewUrl)
+        ? data.results.find((item: { previewUrl?: string; trackName?: string }) => {
+            const trackName = item.trackName?.toLowerCase().replace(/[^a-z0-9]/g, "");
+            return Boolean(
+              item.previewUrl && normalizedTitle && trackName?.includes(normalizedTitle)
+            );
+          })
         : null;
 
       if (!hit?.previewUrl) {
-        setClipMessage("No short preview clip available for this title.");
+        setClipMessage("No matching official preview is available for this title.");
         return;
       }
 
       setPreviewUrl(hit.previewUrl);
-      setClipPlaying(true);
     } catch {
       setClipMessage("Could not load preview clip.");
     } finally {
@@ -122,15 +152,7 @@ export default function DiscoverPage() {
   function handleVideoLoadedMetadata() {
     const el = videoRef.current;
     if (!el) return;
-    el.currentTime = el.duration > 22 ? 12 : 0;
-    el.play().catch(() => {});
-
-    if (stopTimerRef.current !== null) {
-      window.clearTimeout(stopTimerRef.current);
-    }
-    stopTimerRef.current = window.setTimeout(() => {
-      stopClip(false);
-    }, 9000);
+    playPreviewSegment(el);
   }
 
   async function handleVote(choice: "like" | "save" | "pass") {
@@ -243,10 +265,10 @@ export default function DiscoverPage() {
                 <button
                   type="button"
                   onClick={handlePlayExtract}
-                  disabled={clipLoading}
+                  disabled={clipLoading || clipPlaying}
                   className="rounded-lg border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-100 hover:bg-zinc-700 disabled:opacity-50"
                 >
-                  {clipLoading ? "Loading clip..." : clipPlaying ? "Playing ~9s clip..." : "Play 9s Extract"}
+                  {clipLoading ? "Loading preview..." : clipPlaying ? "Playing 9s extract..." : "Play 9s Extract"}
                 </button>
 
                 {clipPlaying && (
@@ -260,9 +282,18 @@ export default function DiscoverPage() {
                 <video
                   ref={videoRef}
                   src={previewUrl}
-                  controls
                   playsInline
                   onLoadedMetadata={handleVideoLoadedMetadata}
+                  onTimeUpdate={handleVideoTimeUpdate}
+                  onEnded={() => {
+                    clipEndRef.current = null;
+                    setClipPlaying(false);
+                  }}
+                  onError={() => {
+                    clipEndRef.current = null;
+                    setClipPlaying(false);
+                    setClipMessage("This preview could not be played.");
+                  }}
                   className="w-full rounded-lg bg-black"
                 />
               )}
