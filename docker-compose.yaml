@@ -1,0 +1,22 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: cinematch-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: cinematch
+      POSTGRES_PASSWORD: cinematch_dev_password
+      POSTGRES_DB: cinematch
+    ports:
+      - "5433:5432"
+    volumes:
+      - cinematch_pgdata:/var/lib/postgresql/data
+      - ./docker/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cinematch -d cinematch"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  cinematch_pgdata:
