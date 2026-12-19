@@ -58,15 +58,15 @@ export async function GET() {
       session,
     });
    }
-   /*
+   
    catch (err) {
     console.error("GET /api/profile error:", err);
     return NextResponse.json(
       { error: "Failed to load profile" },
       { status: 500 }
     );
-  */
-    
+   }
+  }   
 
 
 export async function POST(req: NextRequest) {
