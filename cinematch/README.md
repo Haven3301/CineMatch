@@ -95,6 +95,12 @@ Both `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` can b
 
    The starter kit should now be running on [localhost:3000](http://localhost:3000/).
 
+   The development server listens on all network interfaces. In GitHub Codespaces,
+   open the **Ports** panel, find port `3000`, and set its visibility to
+   **Public**. Open the forwarded HTTPS address on your phone while the server is
+   running. On a local network, open `http://<your-computer-ip>:3000` from the
+   phone instead.
+
 6. This template comes with the default shadcn/ui style initialized. If you instead want other ui.shadcn styles, delete `components.json` and [re-install shadcn/ui](https://ui.shadcn.com/docs/installation/next)
 
 > Check out [the docs for Local Development](https://supabase.com/docs/guides/getting-started/local-development) to also run Supabase locally.
