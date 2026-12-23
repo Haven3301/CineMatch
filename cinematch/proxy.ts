@@ -10,3 +10,9 @@ export async function proxy(request: NextRequest) {
 
   return await updateSession(request);
 }
+
+export const config = {
+  matcher: [
+    "/((?!api|_next/static|_next/image|favicon.ico|.*\\.(?:css|js|map|svg|png|jpg|jpeg|gif|webp|ico)$).*)",
+  ],
+};
