@@ -136,7 +136,14 @@ export default function DiscoverPage() {
       if (genres.length > 0) params.set("genres", genres.join(","));
 
       const res = await fetch(`/api/films?${params.toString()}`);
-      const data = await res.json();
+      let data: { error?: string; films?: Film[] };
+      try {
+        data = await res.json();
+      } catch {
+        throw new Error(
+          `Film service returned an invalid response (HTTP ${res.status})`
+        );
+      }
 
       if (!res.ok) {
         throw new Error(data.error || "Failed to fetch films from TMDB");

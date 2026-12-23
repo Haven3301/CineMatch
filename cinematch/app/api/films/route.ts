@@ -87,14 +87,28 @@ export async function GET(request: NextRequest) {
     }
     url.searchParams.set("with_genres", genreIds.join("|"));
   } else {
-    const userId = await getOrCreateUserId();
-    const profileRes = await pool.query<{ genres: string[] | null }>(
-      "SELECT genres FROM profiles WHERE id = $1",
-      [userId]
-    );
+    let profileGenres: string[] | null;
+    try {
+      const userId = await getOrCreateUserId();
+      const profileRes = await pool.query<{ genres: string[] | null }>(
+        "SELECT genres FROM profiles WHERE id = $1",
+        [userId]
+      );
+      profileGenres = profileRes.rows[0]?.genres ?? [];
+    } catch (error) {
+      console.error("GET /api/films profile lookup failed:", error);
+      return NextResponse.json(
+        {
+          error:
+            "Movie preferences are unavailable. Check the database configuration.",
+        },
+        { status: 503 }
+      );
+    }
+
     const genreIds = [
       ...new Set(
-        (profileRes.rows[0]?.genres ?? [])
+        (profileGenres ?? [])
           .map((genre) => TMDB_GENRE_IDS[genre])
           .filter((id): id is number => id !== undefined)
       ),
