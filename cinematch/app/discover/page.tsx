@@ -14,10 +14,33 @@ type Film = {
   availability: Record<string, unknown>;
 };
 
+const GENRES = [
+  "Action",
+  "Adventure",
+  "Animation",
+  "Comedy",
+  "Crime",
+  "Documentary",
+  "Drama",
+  "Family",
+  "Fantasy",
+  "History",
+  "Horror",
+  "Music",
+  "Mystery",
+  "Romance",
+  "Sci-Fi",
+  "TV Movie",
+  "Thriller",
+  "War",
+  "Western",
+];
+
 export default function DiscoverPage() {
   const [films, setFilms] = useState<Film[]>([]);
   const [index, setIndex] = useState(0);
   const [page, setPage] = useState(1);
+  const [selectedGenre, setSelectedGenre] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [voting, setVoting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -77,13 +100,19 @@ export default function DiscoverPage() {
     }
   }
 
-  async function fetchDeck(targetPage: number) {
+  async function fetchDeck(targetPage: number, genre = selectedGenre) {
     setLoading(true);
     setError(null);
     stopClip(true);
 
     try {
-      const res = await fetch(`/api/films?page=${encodeURIComponent(String(targetPage))}&region=FR`);
+      const params = new URLSearchParams({
+        page: String(targetPage),
+        region: "FR",
+      });
+      if (genre) params.set("genre", genre);
+
+      const res = await fetch(`/api/films?${params.toString()}`);
       const data = await res.json();
 
       if (!res.ok) {
@@ -102,14 +131,54 @@ export default function DiscoverPage() {
   }
 
   useEffect(() => {
-    fetchDeck(page);
+    fetchDeck(page, selectedGenre);
     return () => {
       stopClip(false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page]);
+  }, [page, selectedGenre]);
 
   const currentFilm = films[index] ?? null;
+  const genreSelector = (
+    <section aria-label="Movie categories" className="space-y-2">
+      <p className="text-sm font-medium text-zinc-300">Browse by category</p>
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          aria-pressed={selectedGenre === null}
+          onClick={() => {
+            setSelectedGenre(null);
+            setPage(1);
+          }}
+          className={`rounded-full px-3 py-1.5 text-xs font-medium ${
+            selectedGenre === null
+              ? "bg-amber-500 text-zinc-950"
+              : "border border-zinc-700 text-zinc-300 hover:border-zinc-500"
+          }`}
+        >
+          For You
+        </button>
+        {GENRES.map((genre) => (
+          <button
+            key={genre}
+            type="button"
+            aria-pressed={selectedGenre === genre}
+            onClick={() => {
+              setSelectedGenre(genre);
+              setPage(1);
+            }}
+            className={`rounded-full px-3 py-1.5 text-xs font-medium ${
+              selectedGenre === genre
+                ? "bg-amber-500 text-zinc-950"
+                : "border border-zinc-700 text-zinc-300 hover:border-zinc-500"
+            }`}
+          >
+            {genre}
+          </button>
+        ))}
+      </div>
+    </section>
+  );
 
   async function handlePlayExtract() {
     if (!currentFilm) return;
@@ -196,7 +265,8 @@ export default function DiscoverPage() {
 
   if (loading) {
     return (
-      <main className="mx-auto max-w-2xl px-4 py-10">
+      <main className="mx-auto max-w-2xl space-y-6 px-4 py-10">
+        {genreSelector}
         <p className="text-zinc-400">Loading movies from TMDB...</p>
       </main>
     );
@@ -205,6 +275,7 @@ export default function DiscoverPage() {
   if (error) {
     return (
       <main className="mx-auto max-w-2xl px-4 py-10 space-y-4">
+        {genreSelector}
         <p className="text-red-400">{error}</p>
         <button type="button" onClick={() => fetchDeck(page)} className="rounded bg-zinc-800 px-4 py-2 text-sm text-white hover:bg-zinc-700">
           Retry
@@ -216,6 +287,7 @@ export default function DiscoverPage() {
   if (!currentFilm) {
     return (
       <main className="mx-auto max-w-2xl px-4 py-10 space-y-4">
+        {genreSelector}
         <p className="text-zinc-300">No more movies in this batch.</p>
         <button type="button" onClick={() => setPage((prev) => prev + 1)} className="rounded bg-zinc-800 px-4 py-2 text-sm text-white hover:bg-zinc-700">
           Load Next TMDB Page
@@ -226,6 +298,7 @@ export default function DiscoverPage() {
 
   return (
     <main className="mx-auto max-w-2xl px-4 py-8 space-y-6">
+      {genreSelector}
       {matchBanner && (
         <div className="rounded border border-emerald-500/40 bg-emerald-950/60 px-4 py-3 text-sm text-emerald-200">
           {matchBanner}

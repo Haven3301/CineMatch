@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { pool } from "@/lib/db";
+import { getOrCreateUserId } from "@/lib/session";
 
 const TMDB_GENRES: Record<number, string> = {
   28: "Action",
@@ -22,10 +24,15 @@ const TMDB_GENRES: Record<number, string> = {
   37: "Western",
 };
 
+const TMDB_GENRE_IDS: Record<string, number> = Object.fromEntries(
+  Object.entries(TMDB_GENRES).map(([id, genre]) => [genre, Number(id)])
+);
+
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const page = searchParams.get("page") || "1";
   const region = searchParams.get("region") || "FR";
+  const selectedGenre = searchParams.get("genre");
 
   const bearer = process.env.TMDB_READ_ACCESS_TOKEN;
   const apiKey = process.env.TMDB_API_KEY;
@@ -42,6 +49,31 @@ export async function GET(request: NextRequest) {
   url.searchParams.set("region", region);
   url.searchParams.set("language", "en-US");
   url.searchParams.set("include_adult", "false");
+
+  if (selectedGenre !== null) {
+    const genreId = TMDB_GENRE_IDS[selectedGenre];
+    if (genreId === undefined) {
+      return NextResponse.json({ error: "Unknown movie genre" }, { status: 400 });
+    }
+    url.searchParams.set("with_genres", String(genreId));
+  } else {
+    const userId = await getOrCreateUserId();
+    const profileRes = await pool.query<{ genres: string[] | null }>(
+      "SELECT genres FROM profiles WHERE id = $1",
+      [userId]
+    );
+    const genreIds = [
+      ...new Set(
+        (profileRes.rows[0]?.genres ?? [])
+          .map((genre) => TMDB_GENRE_IDS[genre])
+          .filter((id): id is number => id !== undefined)
+      ),
+    ];
+    if (genreIds.length > 0) {
+      url.searchParams.set("with_genres", genreIds.join("|"));
+    }
+  }
+
   if (apiKey && !bearer) {
     url.searchParams.set("api_key", apiKey);
   }
