@@ -1,14 +1,41 @@
+import { randomInt } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { pool } from "@/lib/db";
+import { isRecord, isSameOriginRequest } from "@/lib/security";
 import { getOrCreateUserId } from "@/lib/session";
 
+const INVITE_CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const INVITE_CODE_PATTERN = /^(?:[A-HJ-NP-Z2-9]{6}|[A-HJ-NP-Z2-9]{12})$/;
+
 function generateInviteCode(): string {
-  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   let code = "";
-  for (let i = 0; i < 6; i++) {
-    code += chars[Math.floor(Math.random() * chars.length)];
+  for (let i = 0; i < 12; i++) {
+    code += INVITE_CODE_CHARS[randomInt(INVITE_CODE_CHARS.length)];
   }
   return code;
+}
+
+function parseStringList(value: unknown): string[] | null {
+  if (value === undefined) return [];
+  if (
+    !Array.isArray(value) ||
+    value.length > 20 ||
+    !value.every(
+      (item): item is string => typeof item === "string" && item.length <= 60
+    )
+  ) {
+    return null;
+  }
+
+  return [...new Set(value.map((item) => item.trim()).filter(Boolean))];
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  return (
+    isRecord(error) &&
+    "code" in error &&
+    error.code === "23505"
+  );
 }
 
 async function getUserSessionInfo(userId: string) {
@@ -70,20 +97,48 @@ export async function GET() {
 
 
 export async function POST(req: NextRequest) {
-  try {
-    const userId = await getOrCreateUserId();
-    const body = await req.json();
+  if (!isSameOriginRequest(req)) {
+    return NextResponse.json({ error: "Invalid request origin" }, { status: 403 });
+  }
 
+  try {
+    let body: unknown;
+    try {
+      body = await req.json();
+    } catch {
+      return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+    }
+    if (!isRecord(body)) {
+      return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+    }
+
+    const services = parseStringList(body.services);
+    const genres = parseStringList(body.genres);
+    const country =
+      typeof body.country === "string" && body.country.trim()
+        ? body.country.trim().toUpperCase()
+        : "FR";
     const displayName =
       typeof body.display_name === "string" && body.display_name.trim()
         ? body.display_name.trim().slice(0, 40)
         : "Guest";
-    const country =
-      typeof body.country === "string" && body.country.trim()
-        ? body.country.trim().toUpperCase().slice(0, 4)
-        : "FR";
-    const services = Array.isArray(body.services) ? body.services : [];
-    const genres = Array.isArray(body.genres) ? body.genres : [];
+    const inviteCode =
+      typeof body.invite_code === "string"
+        ? body.invite_code.trim().toUpperCase()
+        : "";
+
+    if (
+      !services ||
+      !genres ||
+      country.length > 4 ||
+      !/^[A-Z]{2,4}$/.test(country) ||
+      (body.invite_code !== undefined &&
+        !INVITE_CODE_PATTERN.test(inviteCode))
+    ) {
+      return NextResponse.json({ error: "Invalid profile data" }, { status: 400 });
+    }
+
+    const userId = await getOrCreateUserId();
 
     const profileRes = await pool.query(
       `
@@ -103,11 +158,10 @@ export async function POST(req: NextRequest) {
     let session = await getUserSessionInfo(userId);
 
     // Join an existing room via invite_code
-    if (typeof body.invite_code === "string" && body.invite_code.trim()) {
-      const normalizedCode = body.invite_code.trim().toUpperCase();
+    if (inviteCode) {
       const found = await pool.query(
         `SELECT id, invite_code FROM sessions WHERE invite_code = $1`,
-        [normalizedCode]
+        [inviteCode]
       );
 
       if (found.rows.length === 0) {
@@ -141,8 +195,8 @@ export async function POST(req: NextRequest) {
           );
           createdSession = ins.rows[0];
           break;
-        } catch {
-          // Retry on rare invite_code collision
+        } catch (error) {
+          if (!isUniqueViolation(error)) throw error;
         }
       }
 

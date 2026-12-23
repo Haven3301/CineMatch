@@ -30,9 +30,21 @@ const TMDB_GENRE_IDS: Record<string, number> = Object.fromEntries(
 
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
-  const page = searchParams.get("page") || "1";
-  const region = searchParams.get("region") || "FR";
+  const pageParam = searchParams.get("page") || "1";
+  const region = (searchParams.get("region") || "FR").toUpperCase();
   const genresParam = searchParams.get("genres") || "";
+  const page = Number(pageParam);
+
+  if (!/^\d{1,3}$/.test(pageParam) || page < 1 || page > 500) {
+    return NextResponse.json({ error: "Invalid page number" }, { status: 400 });
+  }
+  if (!/^[A-Z]{2}$/.test(region)) {
+    return NextResponse.json({ error: "Invalid region" }, { status: 400 });
+  }
+  if (genresParam.length > 400) {
+    return NextResponse.json({ error: "Too many movie genres" }, { status: 400 });
+  }
+
   const selectedGenres = [
     ...new Set([
       ...searchParams.getAll("genre"),
@@ -42,6 +54,9 @@ export async function GET(request: NextRequest) {
         .filter(Boolean),
     ]),
   ];
+  if (selectedGenres.length > Object.keys(TMDB_GENRE_IDS).length) {
+    return NextResponse.json({ error: "Too many movie genres" }, { status: 400 });
+  }
 
   const bearer = process.env.TMDB_READ_ACCESS_TOKEN;
   const apiKey = process.env.TMDB_API_KEY;
@@ -54,7 +69,7 @@ export async function GET(request: NextRequest) {
   }
 
   const url = new URL("https://api.themoviedb.org/3/discover/movie");
-  url.searchParams.set("page", page);
+  url.searchParams.set("page", String(page));
   url.searchParams.set("region", region);
   url.searchParams.set("language", "en-US");
   url.searchParams.set("include_adult", "false");
@@ -93,22 +108,32 @@ export async function GET(request: NextRequest) {
     url.searchParams.set("api_key", apiKey);
   }
 
-  const tmdbRes = await fetch(url.toString(), {
-    headers: bearer
-      ? { Authorization: `Bearer ${bearer}`, accept: "application/json" }
-      : { accept: "application/json" },
-    cache: "no-store",
-  });
+  let tmdbRes: Response;
+  try {
+    tmdbRes = await fetch(url.toString(), {
+      headers: bearer
+        ? { Authorization: `Bearer ${bearer}`, accept: "application/json" }
+        : { accept: "application/json" },
+      cache: "no-store",
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch {
+    return NextResponse.json({ error: "TMDB request timed out or failed" }, { status: 502 });
+  }
 
   if (!tmdbRes.ok) {
-    const errText = await tmdbRes.text();
     return NextResponse.json(
-      { error: `TMDB request failed (${tmdbRes.status}): ${errText.slice(0, 200)}` },
-      { status: tmdbRes.status }
+      { error: `TMDB request failed (${tmdbRes.status})` },
+      { status: 502 }
     );
   }
 
-  const tmdbData = await tmdbRes.json();
+  let tmdbData: { results?: unknown };
+  try {
+    tmdbData = await tmdbRes.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid response from TMDB" }, { status: 502 });
+  }
   const results = Array.isArray(tmdbData.results) ? tmdbData.results : [];
 
   const films = results.map((m: Record<string, unknown>) => ({
@@ -129,5 +154,5 @@ export async function GET(request: NextRequest) {
     availability: {},
   }));
 
-  return NextResponse.json({ films, page: Number(page) });
+  return NextResponse.json({ films, page });
 }

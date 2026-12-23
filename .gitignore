@@ -8,6 +8,11 @@
 credentials.json
 secrets.json
 
+# Node.js dependencies and generated build output
+/node_modules/
+/cinematch/.next/
+/cinematch/coverage/
+
 # Local machine files
 __pycache__/
 *.py[cod]

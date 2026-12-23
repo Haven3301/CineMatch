@@ -3,13 +3,15 @@ import { randomUUID } from "crypto";
 import { assertDatabaseConfigured, pool } from "./db";
 
 const COOKIE_NAME = "cinematch_uid";
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function getOrCreateUserId(): Promise<string> {
   assertDatabaseConfigured();
   const cookieStore = await cookies();
   const existing = cookieStore.get(COOKIE_NAME)?.value;
 
-  if (existing) {
+  if (existing && UUID_PATTERN.test(existing)) {
     const res = await pool.query("SELECT id FROM users WHERE id = $1", [
       existing,
     ]);
@@ -30,16 +32,13 @@ export async function getOrCreateUserId(): Promise<string> {
   );
   const userId: string = created.rows[0].id;
 
-  try {
-    cookieStore.set(COOKIE_NAME, userId, {
-      httpOnly: true,
-      sameSite: "lax",
-      path: "/",
-      maxAge: 60 * 60 * 24 * 365,
-    });
-  } catch {
-    // Ignore if called in a context where cookies cannot be mutated
-  }
+  cookieStore.set(COOKIE_NAME, userId, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/",
+    maxAge: 60 * 60 * 24 * 365,
+  });
 
   return userId;
 }

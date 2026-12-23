@@ -14,6 +14,9 @@ export const pool =
   globalForPg.pgPool ??
   new Pool({
     connectionString,
+    max: 10,
+    connectionTimeoutMillis: 5_000,
+    idleTimeoutMillis: 30_000,
   });
 
 export function assertDatabaseConfigured(): void {
