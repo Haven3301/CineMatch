@@ -4,11 +4,7 @@ const globalForPg = globalThis as unknown as {
   pgPool?: Pool;
 };
 
-const connectionString =
-  process.env.DATABASE_URL ||
-  (process.env.NODE_ENV === "development"
-    ? "postgresql://cinematch:cinematch_dev_password@localhost:5433/cinematch"
-    : undefined);
+const connectionString = process.env.DATABASE_URL;
 
 export const pool =
   globalForPg.pgPool ??
@@ -20,8 +16,8 @@ export const pool =
   });
 
 export function assertDatabaseConfigured(): void {
-  if (!process.env.DATABASE_URL && process.env.NODE_ENV !== "development") {
-    throw new Error("DATABASE_URL must be configured outside development.");
+  if (!connectionString) {
+    throw new Error("DATABASE_URL must be configured.");
   }
 }
 

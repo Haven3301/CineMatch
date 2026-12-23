@@ -1,7 +1,7 @@
 import { randomInt } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { pool } from "@/lib/db";
-import { isRecord, isSameOriginRequest } from "@/lib/security";
+import { isRecord, isSameOriginRequest, readJsonBody } from "@/lib/security";
 import { getOrCreateUserId } from "@/lib/session";
 
 const INVITE_CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -79,11 +79,14 @@ export async function GET() {
 
     const session = await getUserSessionInfo(userId);
 
-    return NextResponse.json({
-      userId,
-      profile: profileRes.rows[0],
-      session,
-    });
+    return NextResponse.json(
+      {
+        userId,
+        profile: profileRes.rows[0],
+        session,
+      },
+      { headers: { "Cache-Control": "private, no-store" } }
+    );
    }
    
    catch (err) {
@@ -102,12 +105,14 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    let body: unknown;
-    try {
-      body = await req.json();
-    } catch {
-      return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+    const parsed = await readJsonBody(req, 16 * 1024);
+    if (!parsed.ok) {
+      return NextResponse.json(
+        { error: "Invalid request body" },
+        { status: parsed.status }
+      );
     }
+    const body = parsed.value;
     if (!isRecord(body)) {
       return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
     }
@@ -222,7 +227,7 @@ export async function POST(req: NextRequest) {
       userId,
       profile: profileRes.rows[0],
       session,
-    });
+    }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (err) {
     console.error("POST /api/profile error:", err);
     return NextResponse.json(

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { pool } from "@/lib/db";
-import { isRecord, isSameOriginRequest } from "@/lib/security";
+import { isRecord, isSameOriginRequest, readJsonBody } from "@/lib/security";
 import { getOrCreateUserId } from "@/lib/session";
 
 function getStoredFilmId(tmdbId: string): string {
@@ -14,12 +14,14 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    let body: unknown;
-    try {
-      body = await request.json();
-    } catch {
-      return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+    const parsed = await readJsonBody(request, 32 * 1024);
+    if (!parsed.ok) {
+      return NextResponse.json(
+        { error: "Invalid request body" },
+        { status: parsed.status }
+      );
     }
+    const body = parsed.value;
     if (!isRecord(body)) {
       return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
     }
@@ -119,7 +121,10 @@ export async function POST(request: NextRequest) {
       matched = matchRes.rows.length > 0;
     }
 
-    return NextResponse.json({ ok: true, matched });
+    return NextResponse.json(
+      { ok: true, matched },
+      { headers: { "Cache-Control": "private, no-store" } }
+    );
   } catch (err) {
     console.error("POST /api/votes failed:", err);
     return NextResponse.json({ error: "Failed to save vote" }, { status: 500 });

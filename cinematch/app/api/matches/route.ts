@@ -55,7 +55,7 @@ export async function GET() {
         partnerCount: 0,
         partners: [],
         matches: fallbackRes.rows,
-      });
+      }, { headers: { "Cache-Control": "private, no-store" } });
     }
 
     const membersRes = await pool.query(
@@ -108,7 +108,7 @@ export async function GET() {
       partnerCount: membersRes.rows.length,
       partners: membersRes.rows,
       matches: matchesRes.rows,
-    });
+    }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (err) {
     console.error("GET /api/matches error:", err);
     return NextResponse.json(

@@ -1,10 +1,5 @@
 # CineMatch
-A website that lets you choose movies easily
 
-## Automatic GitHub updates
-
-The .vscode file alows the user to push files on github automatically, permitting faster work
-
-## App
-
-It's a webapp that lets you choose movies easily
+CineMatch is a movie-discovery and shared-matching app. The Next.js application
+is in [`cinematch/`](./cinematch/); setup and security notes are in its
+[README](./cinematch/README.md).
