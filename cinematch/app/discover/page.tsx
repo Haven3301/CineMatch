@@ -40,7 +40,7 @@ export default function DiscoverPage() {
   const [films, setFilms] = useState<Film[]>([]);
   const [index, setIndex] = useState(0);
   const [page, setPage] = useState(1);
-  const [selectedGenre, setSelectedGenre] = useState<string | null>(null);
+  const [selectedGenres, setSelectedGenres] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [voting, setVoting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -53,9 +53,14 @@ export default function DiscoverPage() {
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const clipEndRef = useRef<number | null>(null);
+  const clipTimerRef = useRef<number | null>(null);
 
   function stopClip(clearUrl = false) {
     clipEndRef.current = null;
+    if (clipTimerRef.current !== null) {
+      window.clearTimeout(clipTimerRef.current);
+      clipTimerRef.current = null;
+    }
     if (videoRef.current) {
       videoRef.current.pause();
     }
@@ -83,8 +88,22 @@ export default function DiscoverPage() {
 
     video.currentTime = start;
     setClipPlaying(true);
+    if (clipTimerRef.current !== null) {
+      window.clearTimeout(clipTimerRef.current);
+    }
+    clipTimerRef.current = window.setTimeout(() => {
+      clipTimerRef.current = null;
+      clipEndRef.current = null;
+      video.pause();
+      setClipPlaying(false);
+    }, segmentLength * 1000);
+
     video.play().catch(() => {
       clipEndRef.current = null;
+      if (clipTimerRef.current !== null) {
+        window.clearTimeout(clipTimerRef.current);
+        clipTimerRef.current = null;
+      }
       setClipPlaying(false);
       setClipMessage("Could not start preview playback. Please try again.");
     });
@@ -95,12 +114,16 @@ export default function DiscoverPage() {
     const clipEnd = clipEndRef.current;
     if (video && clipEnd !== null && video.currentTime >= clipEnd) {
       clipEndRef.current = null;
+      if (clipTimerRef.current !== null) {
+        window.clearTimeout(clipTimerRef.current);
+        clipTimerRef.current = null;
+      }
       video.pause();
       setClipPlaying(false);
     }
   }
 
-  async function fetchDeck(targetPage: number, genre = selectedGenre) {
+  async function fetchDeck(targetPage: number, genres = selectedGenres) {
     setLoading(true);
     setError(null);
     stopClip(true);
@@ -110,7 +133,7 @@ export default function DiscoverPage() {
         page: String(targetPage),
         region: "FR",
       });
-      if (genre) params.set("genre", genre);
+      if (genres.length > 0) params.set("genres", genres.join(","));
 
       const res = await fetch(`/api/films?${params.toString()}`);
       const data = await res.json();
@@ -131,27 +154,34 @@ export default function DiscoverPage() {
   }
 
   useEffect(() => {
-    fetchDeck(page, selectedGenre);
+    fetchDeck(page, selectedGenres);
     return () => {
       stopClip(false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, selectedGenre]);
+  }, [page, selectedGenres]);
 
   const currentFilm = films[index] ?? null;
   const genreSelector = (
     <section aria-label="Movie categories" className="space-y-2">
-      <p className="text-sm font-medium text-zinc-300">Browse by category</p>
+      <p className="text-sm font-medium text-zinc-300">
+        Browse by category
+        {selectedGenres.length > 0 && (
+          <span className="ml-2 font-normal text-zinc-500">
+            ({selectedGenres.join(", ")})
+          </span>
+        )}
+      </p>
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
-          aria-pressed={selectedGenre === null}
+          aria-pressed={selectedGenres.length === 0}
           onClick={() => {
-            setSelectedGenre(null);
+            setSelectedGenres([]);
             setPage(1);
           }}
           className={`rounded-full px-3 py-1.5 text-xs font-medium ${
-            selectedGenre === null
+            selectedGenres.length === 0
               ? "bg-amber-500 text-zinc-950"
               : "border border-zinc-700 text-zinc-300 hover:border-zinc-500"
           }`}
@@ -162,13 +192,17 @@ export default function DiscoverPage() {
           <button
             key={genre}
             type="button"
-            aria-pressed={selectedGenre === genre}
+            aria-pressed={selectedGenres.includes(genre)}
             onClick={() => {
-              setSelectedGenre(genre);
+              setSelectedGenres((current) =>
+                current.includes(genre)
+                  ? current.filter((item) => item !== genre)
+                  : [...current, genre]
+              );
               setPage(1);
             }}
             className={`rounded-full px-3 py-1.5 text-xs font-medium ${
-              selectedGenre === genre
+              selectedGenres.includes(genre)
                 ? "bg-amber-500 text-zinc-950"
                 : "border border-zinc-700 text-zinc-300 hover:border-zinc-500"
             }`}
@@ -192,25 +226,21 @@ export default function DiscoverPage() {
 
     setClipLoading(true);
     try {
-      const query = encodeURIComponent(`${currentFilm.title} ${currentFilm.release_year || ""}`.trim());
-      const res = await fetch(`https://itunes.apple.com/search?media=movie&entity=movie&country=FR&limit=3&term=${query}`);
+      const params = new URLSearchParams({
+        title: currentFilm.title,
+        year: String(currentFilm.release_year || ""),
+      });
+      const res = await fetch(`/api/preview?${params.toString()}`);
       const data = await res.json();
-      const normalizedTitle = currentFilm.title.toLowerCase().replace(/[^a-z0-9]/g, "");
-      const hit = Array.isArray(data.results)
-        ? data.results.find((item: { previewUrl?: string; trackName?: string }) => {
-            const trackName = item.trackName?.toLowerCase().replace(/[^a-z0-9]/g, "");
-            return Boolean(
-              item.previewUrl && normalizedTitle && trackName?.includes(normalizedTitle)
-            );
-          })
-        : null;
-
-      if (!hit?.previewUrl) {
+      if (!res.ok) {
+        throw new Error(data.error || "No matching preview is available.");
+      }
+      if (!data.previewUrl) {
         setClipMessage("No matching official preview is available for this title.");
         return;
       }
 
-      setPreviewUrl(hit.previewUrl);
+      setPreviewUrl(data.previewUrl);
     } catch {
       setClipMessage("Could not load preview clip.");
     } finally {

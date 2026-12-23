@@ -32,7 +32,16 @@ export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const page = searchParams.get("page") || "1";
   const region = searchParams.get("region") || "FR";
-  const selectedGenre = searchParams.get("genre");
+  const genresParam = searchParams.get("genres") || "";
+  const selectedGenres = [
+    ...new Set([
+      ...searchParams.getAll("genre"),
+      ...genresParam
+        .split(",")
+        .map((genre) => genre.trim())
+        .filter(Boolean),
+    ]),
+  ];
 
   const bearer = process.env.TMDB_READ_ACCESS_TOKEN;
   const apiKey = process.env.TMDB_API_KEY;
@@ -50,12 +59,18 @@ export async function GET(request: NextRequest) {
   url.searchParams.set("language", "en-US");
   url.searchParams.set("include_adult", "false");
 
-  if (selectedGenre !== null) {
-    const genreId = TMDB_GENRE_IDS[selectedGenre];
-    if (genreId === undefined) {
+  if (selectedGenres.length > 0) {
+    const genreIds = [
+      ...new Set(
+        selectedGenres.map((genre) => TMDB_GENRE_IDS[genre]).filter(
+          (id): id is number => id !== undefined
+        )
+      ),
+    ];
+    if (genreIds.length !== selectedGenres.length) {
       return NextResponse.json({ error: "Unknown movie genre" }, { status: 400 });
     }
-    url.searchParams.set("with_genres", String(genreId));
+    url.searchParams.set("with_genres", genreIds.join("|"));
   } else {
     const userId = await getOrCreateUserId();
     const profileRes = await pool.query<{ genres: string[] | null }>(
